@@ -1,0 +1,48 @@
+# hfim-sim-qemu-xuantie manifest. Read by hfim-core at campaign setup.
+#
+# Not a fork of hfim-sim-qemu's manifest by accident: this package wraps a
+# DIFFERENT QEMU - the XUANTIE-RV fork (github.com/XUANTIE-RV/qemu, branch
+# xuantie-qemu-9.0), not vanilla upstream QEMU. It exists because the fork
+# carries real C906 CPU models (c906, c906fd, c906fdv) that vanilla QEMU
+# has never had - upstream's closest match is the generic "thead-c906",
+# which qemu_controller.py's own default (cpu="c906fdv") was written
+# against in the first place. See README.md for what actually differs.
+name: hfim-sim-qemu-xuantie
+version: 9.0.0             # tracks the xuantie-qemu-9.0 branch; bump the
+                           # patch for plugin-only changes, minor if the
+                           # branch is re-synced to a newer upstream tag
+core: ">=1.1,<2"
+backends: [qemu]
+sdk:
+  build_target: qemu-bare  # bare-metal ELF; the toolchain is glibc-linux
+                           # but -nostdlib/-ffreestanding still produces a
+                           # bare-metal-shaped ELF the same way (verified)
+  toolchains:
+    riscv64: riscv64-unknown-linux-gnu-gcc   # NOT -elf: Xuantie ships a
+                                              # glibc-linux toolchain only
+boards: []                 # the virt machine; platform packages add boards
+archs:
+  riscv64: {machine: virt, cpu: c906fdv}
+runtime:
+  docker:
+    image: hfim-sim-qemu-xuantie:9.0.0
+    binary:
+      riscv64: /opt/qemu/bin/qemu-system-riscv64
+    gdb: /usr/bin/gdb-multiarch
+    plugins:
+      icount_breakpoint: /opt/qemu/lib/libicount_breakpoint.so
+    tools:
+      objdump: /opt/toolchain/bin/riscv64-unknown-linux-gnu-objdump
+    root: /opt/qemu
+  native:
+    install: install.sh
+    binary:
+      riscv64: ${HFIM_SIM_QEMU_XUANTIE}/bin/qemu-system-riscv64
+    gdb: gdb-multiarch
+    plugins:
+      icount_breakpoint: ${HFIM_SIM_QEMU_XUANTIE}/lib/libicount_breakpoint.so
+    tools:
+      objdump: riscv64-unknown-linux-gnu-objdump   # from PATH natively
+    root: ${HFIM_SIM_QEMU_XUANTIE}
+env: {}
+firmware: []
