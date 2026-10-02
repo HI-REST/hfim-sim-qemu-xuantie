@@ -44,5 +44,10 @@ runtime:
     tools:
       objdump: riscv64-unknown-linux-gnu-objdump   # from PATH natively
     root: ${HFIM_SIM_QEMU_XUANTIE}
+plugin_features:          # same plugin as hfim-sim-qemu (plugins/ is a copy)
+  - prearm_icount
+  - pc_hit_trigger
+  - instrument_range
+
 env: {}
 firmware: []
