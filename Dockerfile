@@ -20,9 +20,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-dev libpixman-1-dev libslirp-dev zlib1g-dev \
         git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-ARG XUANTIE_QEMU_BRANCH=xuantie-qemu-9.0
-RUN git clone --depth 1 --branch ${XUANTIE_QEMU_BRANCH} \
-        https://github.com/XUANTIE-RV/qemu.git /tmp/qemu
+# The fork's xuantie-qemu-9.0 branch, at a fixed commit: the branch moves,
+# and an image built later from its head would be another QEMU under the
+# same package version.
+ARG XUANTIE_QEMU_COMMIT=3287d345c7f5d60d5c8774d90752f5f710744f85
+RUN git init -q /tmp/qemu && cd /tmp/qemu \
+    && git remote add origin https://github.com/XUANTIE-RV/qemu.git \
+    && git fetch -q --depth 1 origin ${XUANTIE_QEMU_COMMIT} \
+    && git checkout -q FETCH_HEAD
 WORKDIR /tmp/qemu
 RUN ./configure \
         --target-list=riscv64-softmmu \
