@@ -23,8 +23,7 @@ which upstream QEMU has never had; upstream's closest is the generic
 ## Toolchain
 
 The image carries Xuantie's bare-metal toolchain, elf-newlib V3.0.1
-(`riscv64-unknown-elf-gcc`), the same release as the Xuantie toolchain on
-the lab server. Xuantie publishes its toolchains on its OCC download centre
+(`riscv64-unknown-elf-gcc`). Xuantie publishes its toolchains on its OCC download centre
 (www.xrvm.cn/community/download), not on GitHub; the Dockerfile pins the
 archive's URL and sha256. It also ships newlib's `crt0.o`, which hfim-sdk's
 newlib runtime needs.
