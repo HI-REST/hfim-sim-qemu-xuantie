@@ -8,6 +8,10 @@
 # which qemu_controller.py's own default (cpu="c906fdv") was written
 # against in the first place. See README.md for what actually differs.
 name: hfim-sim-qemu-xuantie
+description: >-
+  The XuanTie fork of QEMU (xuantie-qemu-9.0 at 3287d34) with T-Head's C906
+  to C920 models, c906fdv by default, and XuanTie's bare-metal gcc V3.0.1,
+  which runs on x86-64 hosts only.
 version: 9.0.0             # tracks the xuantie-qemu-9.0 branch; bump the
                            # patch for plugin-only changes, minor if the
                            # branch is re-synced to a newer upstream tag
@@ -20,7 +24,21 @@ sdk:
     riscv64: riscv64-unknown-elf-gcc
 boards: []                 # the virt machine; platform packages add boards
 archs:
-  riscv64: {machine: virt, cpu: c906fdv}
+  riscv64:
+    machine: virt
+    cpu: c906fdv
+    # Every riscv64 model this build has (qemu-system-riscv64 -cpu help); a
+    # board CPU outside the list stops the run before it boots.
+    cpus: [any, c906, c906fd, c906fdv, c907, c907-rv64, c907fd, c907fd-rv64, c907fdv,
+           c907fdv-rv64, c907fdvm, c907fdvm-rv64, c908, c908_v2, c908-cp_v2,
+           c908-cp-xt_v2, c908i, c908i_v2, c908i-cp_v2, c908i-cp-xt_v2, c908v,
+           c908v_v2, c908v-cp_v2, c908v-cp-xt_v2, c908vk-cp_v2, c908vk-cp-xt_v2,
+           c908x, c908x-cp, c908x-cp-xt, c910, c910v, c910v2, c910v3, c910v3-cp,
+           c910v3-cp-xt, c920, c920v2, c920v3, c920v3-cp, c920v3-cp-xt, c960, max,
+           r908, r908-cp, r908-cp-xt, r908fd, r908fd-cp, r908fd-cp-xt, r908fdv,
+           r908fdv-cp, r908fdv-cp-xt, r908fdvk-cp, r908fdvk-cp-xt, r910, r920, rv64,
+           rv64e, rv64i, rva22s64, rva22u64, rvb23s64, rvb23u64, rvsp-ref, shakti-c,
+           sifive-e51]
 runtime:
   docker:
     image: hfim-sim-qemu-xuantie:9.0.0
