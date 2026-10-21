@@ -1,6 +1,6 @@
 # hfim-sim-qemu-xuantie runtime image: the XUANTIE-RV QEMU fork (riscv64
 # softmmu) with real C906 CPU models, the FIM icount breakpoint plugin,
-# gdb-multiarch and the Xuantie glibc-linux cross toolchain.
+# gdb-multiarch and the Xuantie bare-metal (elf-newlib) cross toolchain.
 #
 # Recipe confirmed live against the actual server build (<user>@, 2026-09):
 #   git remote:  git@github.com:XUANTIE-RV/qemu.git
@@ -65,16 +65,19 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-0 libpixman-1-0 libslirp0 zlib1g \
         gdb-multiarch \
-        curl xz-utils \
+        ca-certificates curl xz-utils \
         make cmake python3 \
     && rm -rf /var/lib/apt/lists/*
-# Xuantie's own glibc-linux cross toolchain, NOT gcc-riscv64-unknown-elf
-# from apt (that's a bare-metal toolchain; this fork's own vendor build
-# only ships a linux-gnu one - confirmed hfim-sdk's -nostdlib/-ffreestanding
-# bare-metal build path still works against it, see README.md).
-ARG XUANTIE_TOOLCHAIN_URL=https://github.com/XUANTIE-RV/xuantie-gnu-toolchain/releases/download/V3.0.1/Xuantie-900-gcc-linux-6.6.0-glibc-x86_64-V3.0.1-20241120.tar.gz
+# Xuantie's own bare-metal cross toolchain (elf-newlib), the one the
+# qemu-bare SDK target is for. Xuantie publishes it on its OCC download
+# centre (www.xrvm.cn/community/download), not on GitHub; the double slash
+# is part of the object key. Pinned by content: a changed archive fails the
+# build instead of changing every benchmark's compiler silently.
+ARG XUANTIE_TOOLCHAIN_URL=https://occ-oss-prod.oss-cn-hangzhou.aliyuncs.com/resource//1732862099878/Xuantie-900-gcc-elf-newlib-x86_64-V3.0.1-20241120.tar.gz
+ARG XUANTIE_TOOLCHAIN_SHA256=7f41b3c1b70b179d54e28e129531746f5e329989868d4c8325b0931c7cb77410
 RUN mkdir -p /opt/toolchain && \
     curl -fL "$XUANTIE_TOOLCHAIN_URL" -o /tmp/toolchain.tar.gz && \
+    echo "$XUANTIE_TOOLCHAIN_SHA256  /tmp/toolchain.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/toolchain.tar.gz -C /opt/toolchain --strip-components=1 && \
     rm /tmp/toolchain.tar.gz
 ENV PATH="/opt/toolchain/bin:${PATH}"

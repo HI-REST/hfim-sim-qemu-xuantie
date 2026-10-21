@@ -14,12 +14,10 @@ version: 9.0.0             # tracks the xuantie-qemu-9.0 branch; bump the
 core: ">=1.1,<2"
 backends: [qemu]
 sdk:
-  build_target: qemu-bare  # bare-metal ELF; the toolchain is glibc-linux
-                           # but -nostdlib/-ffreestanding still produces a
-                           # bare-metal-shaped ELF the same way (verified)
+  build_target: qemu-bare  # bare-metal ELF, from Xuantie's bare-metal
+                           # (elf-newlib) toolchain V3.0.1
   toolchains:
-    riscv64: riscv64-unknown-linux-gnu-gcc   # NOT -elf: Xuantie ships a
-                                              # glibc-linux toolchain only
+    riscv64: riscv64-unknown-elf-gcc
 boards: []                 # the virt machine; platform packages add boards
 archs:
   riscv64: {machine: virt, cpu: c906fdv}
@@ -32,7 +30,7 @@ runtime:
     plugins:
       icount_breakpoint: /opt/qemu/lib/libicount_breakpoint.so
     tools:
-      objdump: /opt/toolchain/bin/riscv64-unknown-linux-gnu-objdump
+      objdump: /opt/toolchain/bin/riscv64-unknown-elf-objdump
     root: /opt/qemu
   native:
     install: install.sh
@@ -42,7 +40,7 @@ runtime:
     plugins:
       icount_breakpoint: ${HFIM_SIM_QEMU_XUANTIE}/lib/libicount_breakpoint.so
     tools:
-      objdump: riscv64-unknown-linux-gnu-objdump   # from PATH natively
+      objdump: riscv64-unknown-elf-objdump   # from PATH natively
     root: ${HFIM_SIM_QEMU_XUANTIE}
 plugin_features:          # same plugin as hfim-sim-qemu (plugins/ is a copy)
   - prearm_icount

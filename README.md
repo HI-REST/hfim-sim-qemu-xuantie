@@ -22,10 +22,12 @@ which upstream QEMU has never had; upstream's closest is the generic
 
 ## Toolchain
 
-Xuantie ships only a glibc-linux cross toolchain
-(`riscv64-unknown-linux-gnu-gcc`), not a bare-metal `-elf` one. hfim-sdk's
-`-nostdlib -ffreestanding` build still produces a bare-metal ELF with it,
-which is what the `qemu-bare` SDK target expects.
+The image carries Xuantie's bare-metal toolchain, elf-newlib V3.0.1
+(`riscv64-unknown-elf-gcc`), the same release as the Xuantie toolchain on
+the lab server. Xuantie publishes its toolchains on its OCC download centre
+(www.xrvm.cn/community/download), not on GitHub; the Dockerfile pins the
+archive's URL and sha256. It also ships newlib's `crt0.o`, which hfim-sdk's
+newlib runtime needs.
 
 ## Plugin
 
