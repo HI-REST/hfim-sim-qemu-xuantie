@@ -6,8 +6,11 @@ the FIM icount plugin (`plugins/`) built against it, gdb-multiarch, the
 Xuantie cross toolchain, and a `manifest.yaml` that tells hfim-core how to
 use it.
 
-- laptop: `./build.sh` produces `hfim-sim-qemu-xuantie:<version>`; run
-  campaigns with `HFIM_RUNTIME=docker`.
+- laptop: `./build.sh` produces `hfim-sim-qemu-xuantie:<version>`, a
+  `linux/amd64` image on every host (`./build.sh --dry-run` prints the
+  build); run campaigns with `HFIM_RUNTIME=docker`. On an Apple Silicon Mac
+  Docker runs it emulated, so the Mac compiles with XuanTie's own compiler
+  and builds the same ELF as an x86-64 machine, only slower.
 - server: `HFIM_SIM_QEMU_XUANTIE=/opt/hfim-sim-qemu-xuantie ./install.sh`
   builds into a prefix (x86-64 only); run with `HFIM_RUNTIME=native`. It
   builds the same QEMU commit as the image, the plugin against that QEMU's
@@ -26,10 +29,13 @@ which upstream QEMU has never had; upstream's closest is the generic
 ## Toolchain
 
 The image, and a native install since 9.0.1, carry Xuantie's bare-metal
-toolchain, elf-newlib V3.0.1 (`riscv64-unknown-elf-gcc`). Xuantie publishes its toolchains on its OCC download centre
-(www.xrvm.cn/community/download), not on GitHub; the Dockerfile pins the
-archive's URL and sha256. It also ships newlib's `crt0.o`, which hfim-sdk's
-newlib runtime needs.
+toolchain, elf-newlib V3.0.1 (`riscv64-unknown-elf-gcc`). It runs on x86-64
+only, which is why the image is `linux/amd64` everywhere since 9.0.2, and
+why the manifest says `compilers: bundled` for the native form: a Server
+needs no compiler of its own for this package. Xuantie publishes its
+toolchains on its OCC download centre (www.xrvm.cn/community/download), not
+on GitHub; the Dockerfile pins the archive's URL and sha256. It also ships
+newlib's `crt0.o`, which hfim-sdk's newlib runtime needs.
 
 ## Plugin
 

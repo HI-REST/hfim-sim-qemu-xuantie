@@ -11,8 +11,8 @@ name: hfim-sim-qemu-xuantie
 description: >-
   The XuanTie fork of QEMU (xuantie-qemu-9.0 at 3287d34) with T-Head's C906
   to C920 models, c906fdv by default, and XuanTie's bare-metal gcc V3.0.1,
-  which runs on x86-64 hosts only.
-version: 9.0.1             # tracks the xuantie-qemu-9.0 branch; bump the
+  which runs on x86-64 only: the image is linux/amd64 on every host.
+version: 9.0.2             # tracks the xuantie-qemu-9.0 branch; bump the
                            # patch for plugin-only changes, minor if the
                            # branch is re-synced to a newer upstream tag
 core: ">=1.1,<2"
@@ -41,7 +41,7 @@ archs:
            sifive-e51]
 runtime:
   docker:
-    image: hfim-sim-qemu-xuantie:9.0.1
+    image: hfim-sim-qemu-xuantie:9.0.2
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
     gdb: /usr/bin/gdb-multiarch
@@ -52,6 +52,9 @@ runtime:
     root: /opt/qemu
   native:
     install: install.sh
+    # install.sh puts the compilers of sdk.toolchains in the prefix's bin/,
+    # so a native host needs none of its own (hfim-core 1.15 checks this).
+    compilers: bundled
     binary:
       riscv64: ${HFIM_SIM_QEMU_XUANTIE}/bin/qemu-system-riscv64
     gdb: gdb-multiarch
