@@ -9,21 +9,24 @@ use it.
 - laptop: `./build.sh` produces `hfim-sim-qemu-xuantie:<version>`; run
   campaigns with `HFIM_RUNTIME=docker`.
 - server: `HFIM_SIM_QEMU_XUANTIE=/opt/hfim-sim-qemu-xuantie ./install.sh`
-  builds into a prefix; run with `HFIM_RUNTIME=native`.
+  builds into a prefix (x86-64 only); run with `HFIM_RUNTIME=native`. It
+  builds the same QEMU commit as the image, the plugin against that QEMU's
+  own header (it refuses if the QEMU will not load it), and puts the same
+  toolchain archive under `toolchain/`, its commands in `bin/`.
 
 ## Why a second QEMU package
 
 The fork carries T-Head's C906 CPU models (`c906`, `c906fd`, `c906fdv`),
 which upstream QEMU has never had; upstream's closest is the generic
 `thead-c906`. Boards built on the C906 (the Nezha D1, template
-`hfim-template-nezha-c906`) need this package. Everything else uses
+`hfim-template-nezha-c906-qemu`) need this package. Everything else uses
 `hfim-sim-qemu`, the upstream build: the PolarFire SoC machine
 (`microchip-icicle-kit`), for one, is the same in upstream QEMU.
 
 ## Toolchain
 
-The image carries Xuantie's bare-metal toolchain, elf-newlib V3.0.1
-(`riscv64-unknown-elf-gcc`). Xuantie publishes its toolchains on its OCC download centre
+The image, and a native install since 9.0.1, carry Xuantie's bare-metal
+toolchain, elf-newlib V3.0.1 (`riscv64-unknown-elf-gcc`). Xuantie publishes its toolchains on its OCC download centre
 (www.xrvm.cn/community/download), not on GitHub; the Dockerfile pins the
 archive's URL and sha256. It also ships newlib's `crt0.o`, which hfim-sdk's
 newlib runtime needs.

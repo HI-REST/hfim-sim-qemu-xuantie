@@ -12,7 +12,7 @@ description: >-
   The XuanTie fork of QEMU (xuantie-qemu-9.0 at 3287d34) with T-Head's C906
   to C920 models, c906fdv by default, and XuanTie's bare-metal gcc V3.0.1,
   which runs on x86-64 hosts only.
-version: 9.0.0             # tracks the xuantie-qemu-9.0 branch; bump the
+version: 9.0.1             # tracks the xuantie-qemu-9.0 branch; bump the
                            # patch for plugin-only changes, minor if the
                            # branch is re-synced to a newer upstream tag
 core: ">=1.1,<2"
@@ -41,7 +41,7 @@ archs:
            sifive-e51]
 runtime:
   docker:
-    image: hfim-sim-qemu-xuantie:9.0.0
+    image: hfim-sim-qemu-xuantie:9.0.1
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
     gdb: /usr/bin/gdb-multiarch
@@ -58,7 +58,7 @@ runtime:
     plugins:
       icount_breakpoint: ${HFIM_SIM_QEMU_XUANTIE}/lib/libicount_breakpoint.so
     tools:
-      objdump: riscv64-unknown-elf-objdump   # from PATH natively
+      objdump: ${HFIM_SIM_QEMU_XUANTIE}/bin/riscv64-unknown-elf-objdump
     root: ${HFIM_SIM_QEMU_XUANTIE}
 plugin_features:          # same plugin as hfim-sim-qemu (plugins/ is a copy)
   - prearm_icount
