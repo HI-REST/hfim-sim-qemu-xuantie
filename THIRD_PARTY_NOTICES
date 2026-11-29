@@ -1,0 +1,8 @@
+Third-party notices
+
+HFIM's own files in this repository are under the MIT License (LICENSE).
+The following paths keep the terms of their upstream projects.
+
+built image
+  XuanTie QEMU (github.com/XUANTIE-RV/qemu) and the XuanTie toolchain
+  Licence: each under its upstream licence (QEMU: GPL-2.0-or-later); the Dockerfile fetches them at build time and this repository does not contain their source.
