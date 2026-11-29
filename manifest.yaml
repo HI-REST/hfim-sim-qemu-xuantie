@@ -42,6 +42,9 @@ archs:
 runtime:
   docker:
     image: hfim-sim-qemu-xuantie:9.0.2
+    prebuilt:
+      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:0544f48f368afb62402f4e31854ad07e007795828ae414820093dbd784928a1a
+      platforms: [linux/amd64, linux/arm64]
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
     gdb: /usr/bin/gdb-multiarch
