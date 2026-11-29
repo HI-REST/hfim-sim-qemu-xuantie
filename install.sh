@@ -64,7 +64,7 @@ if [ -n "$refused" ]; then
 fi
 
 # XuanTie's bare-metal toolchain, pinned by content, its commands in
-# $PREFIX/bin where hfim-core looks for the package's compiler.
+# $PREFIX/bin where hfim looks for the package's compiler.
 if [ ! -x "$PREFIX/toolchain/bin/riscv64-unknown-elf-gcc" ]; then
     tmp=$(mktemp -d)
     curl -fL "$TOOLCHAIN_URL" -o "$tmp/toolchain.tar.gz"

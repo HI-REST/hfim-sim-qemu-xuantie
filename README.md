@@ -3,7 +3,7 @@
 The XUANTIE-RV QEMU fork (`github.com/XUANTIE-RV/qemu`, branch
 `xuantie-qemu-9.0`) packaged for HFIM: riscv64 softmmu built with plugins,
 the FIM icount plugin (`plugins/`) built against it, gdb-multiarch, the
-Xuantie cross toolchain, and a `manifest.yaml` that tells hfim-core how to
+Xuantie cross toolchain, and a `manifest.yaml` that tells hfim how to
 use it.
 
 - laptop: `./build.sh` produces `hfim-sim-qemu-xuantie:<version>`, a

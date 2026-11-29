@@ -42,7 +42,7 @@ RUN ./configure \
     && ninja -C build -j"$(nproc)" \
     && ninja -C build install
 # riscv64-linux-user (the server also builds qemu-riscv64) is dropped here:
-# hfim-core only ever launches the softmmu binary (-kernel/-bios none, the
+# hfim only ever launches the softmmu binary (-kernel/-bios none, the
 # same bare-metal launch shape every other hfim-sim-* package uses), so
 # carrying the user-mode binary would just be dead weight in the image.
 # --enable-debug is dropped too: it's a slower, assert-heavy build the

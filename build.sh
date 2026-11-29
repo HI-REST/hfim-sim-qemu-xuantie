@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 HI-REST and the HFIM contributors
 # SPDX-License-Identifier: MIT
 # Build the runtime image hfim-sim-qemu-xuantie:<version> and register the
-# package so hfim-core can find it (hfim doctor and resolve_simulator() read
+# package so hfim can find it (hfim doctor and resolve_simulator() read
 # ~/.hfim/simulators/, never the image tag).
 #
 # The image is linux/amd64 on every host. XuanTie publishes its compiler for
@@ -11,7 +11,7 @@
 # same ELF as an x86-64 machine. The platform goes on the build, not on the
 # Dockerfile's FROM lines: an image built for amd64 on an arm64 host from a
 # pinned FROM is indexed as arm64, and `docker run --platform linux/amd64`
-# then does not find it. hfim-core runs the image without --platform.
+# then does not find it. hfim runs the image without --platform.
 #
 # --dry-run prints the build and the registration, and runs neither.
 set -euo pipefail

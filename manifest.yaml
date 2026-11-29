@@ -1,4 +1,4 @@
-# hfim-sim-qemu-xuantie manifest. Read by hfim-core at campaign setup.
+# hfim-sim-qemu-xuantie manifest. Read by hfim at campaign setup.
 #
 # Not a fork of hfim-sim-qemu's manifest by accident: this package wraps a
 # DIFFERENT QEMU - the XUANTIE-RV fork (github.com/XUANTIE-RV/qemu, branch
@@ -53,7 +53,7 @@ runtime:
   native:
     install: install.sh
     # install.sh puts the compilers of sdk.toolchains in the prefix's bin/,
-    # so a native host needs none of its own (hfim-core 1.15 checks this).
+    # so a native host needs none of its own (hfim 1.15 checks this).
     compilers: bundled
     binary:
       riscv64: ${HFIM_SIM_QEMU_XUANTIE}/bin/qemu-system-riscv64
