@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 HI-REST and the HFIM contributors
+# SPDX-License-Identifier: MIT
 # Build the runtime image hfim-sim-qemu-xuantie:<version> and register the
 # package so hfim-core can find it (hfim doctor and resolve_simulator() read
 # ~/.hfim/simulators/, never the image tag).

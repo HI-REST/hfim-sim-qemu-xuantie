@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 HI-REST and the HFIM contributors
+# SPDX-License-Identifier: MIT
 # Native install: build the XUANTIE-RV QEMU fork with plugins into a prefix,
 # the icount plugin against that QEMU's own header, and XuanTie's bare-metal
 # toolchain beside it. Requires QEMU's build dependencies (see the

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 HI-REST and the HFIM contributors
+# SPDX-License-Identifier: MIT
+
 # hfim-sim-qemu-xuantie runtime image: the XUANTIE-RV QEMU fork (riscv64
 # softmmu) with real C906 CPU models, the FIM icount breakpoint plugin,
 # gdb-multiarch and the Xuantie bare-metal (elf-newlib) cross toolchain.
