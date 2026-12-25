@@ -12,7 +12,7 @@ description: >-
   The XuanTie fork of QEMU (xuantie-qemu-9.0 at 3287d34) with T-Head's C906
   to C920 models, c906fdv by default, and XuanTie's bare-metal gcc V3.0.1,
   which runs on x86-64 only: the image is linux/amd64 on every host.
-version: 9.0.2             # tracks the xuantie-qemu-9.0 branch; bump the
+version: 9.0.3             # tracks the xuantie-qemu-9.0 branch; bump the
                            # patch for plugin-only changes, minor if the
                            # branch is re-synced to a newer upstream tag
 core: ">=1.1,<2"
@@ -41,10 +41,10 @@ archs:
            sifive-e51]
 runtime:
   docker:
-    image: hfim-sim-qemu-xuantie:9.0.2
-    prebuilt:
-      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:0544f48f368afb62402f4e31854ad07e007795828ae414820093dbd784928a1a
-      platforms: [linux/amd64, linux/arm64]
+    image: hfim-sim-qemu-xuantie:9.0.3
+    # No prebuilt image until 9.0.3's is published: 9.0.2's carries the
+    # plugin without the stop witness. Without one, hfim builds the image
+    # from this checkout's Dockerfile.
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
     gdb: /usr/bin/gdb-multiarch
@@ -67,9 +67,11 @@ runtime:
       objdump: ${HFIM_SIM_QEMU_XUANTIE}/bin/riscv64-unknown-elf-objdump
     root: ${HFIM_SIM_QEMU_XUANTIE}
 plugin_features:          # same plugin as hfim-sim-qemu (plugins/ is a copy)
-  - prearm_icount
-  - pc_hit_trigger
-  - instrument_range
+  - prearm_icount        # signals ahead of the target without ending the run
+  - pc_hit_trigger       # target_pc/target_pc_hits: fire on the K-th execution of a PC
+  - instrument_range     # instrument_lo/instrument_hi: count only the program's code
+  - stop_witness         # witness=<path>: where the trigger's stop really landed
+  - pc_hit_count         # target_pc_last=<K>: every hit after the trigger recorded up to K, and the window closing
 
 env: {}
 firmware: []
