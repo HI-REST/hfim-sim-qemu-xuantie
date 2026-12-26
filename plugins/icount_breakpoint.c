@@ -27,12 +27,14 @@
  */
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <glib.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <qemu-plugin.h>
@@ -80,6 +82,58 @@ static uint64_t target_icount = 0;          /* Target instruction count (0 = dis
 static char trigger_file[256] = {0};        /* Trigger file path */
 static bool triggered = false;              /* Whether trigger has fired */
 
+/* Stop witness (argument witness=<path>, opt-in: a host that does not ask
+ * for it gets no witness at all). The trigger holds the vCPU so the
+ * campaign can pause the machine on the instruction that fired, but only
+ * for 2 s, and the pause is a request the vCPU honours where it next
+ * checks for one. The witness says what really happened, so the campaign
+ * can refuse a stop that did not land where it asked. One record a line:
+ *   fired <what> <count>  the trigger fired (written before the trigger
+ *                         file, so it is there whenever the trigger is)
+ *   released              the campaign removed the trigger file within
+ *                         the hold
+ *   expired               the hold ran out with the trigger file still
+ *                         there (nobody released it; the vCPU ran on)
+ *   overshot <count>      an instruction after the one that fired started
+ *                         executing. Before the campaign resumes the
+ *                         machine, that means the pause landed past the
+ *                         target (at the end of a translation block, or
+ *                         after an expired hold).
+ *   hit pc_hit <n>        with target_pc_last=K: target_pc was hit again
+ *                         after the trigger, hit n <= K (counted across
+ *                         vCPUs like the trigger's), so the campaign knows
+ *                         the exact count wherever the machine stops
+ *   overshot pc_hit <n>   target_pc was hit past the last wanted hit (the
+ *                         drawn one, or K with target_pc_last=K), on any
+ *                         vCPU (n is that hit, counted across vCPUs like
+ *                         the drawn one): read before the campaign resumes
+ *                         or injects, the stop is past the wanted hit
+ *   closed pc_hit <n>     after the trigger, the window closed (fim_exit)
+ *                         with n hits counted; hits after it are not
+ *                         counted, as in the golden's window, and a stop
+ *                         after it is outside the window
+ *   unverified <errno>    the hold ended and the trigger file could not be
+ *                         checked (an error other than "no such file", such
+ *                         as EACCES on its directory): no release is
+ *                         claimed, so the campaign refuses the stop
+ *   hang <count>          the hang cutoff ended the run at this count
+ *                         (written before the process exits; this file is
+ *                         named per launch, unlike a shared -D log)
+ * The file is opened (created, truncated) when the plugin is installed
+ * and stays open, so a record cannot fail on the directory or the name
+ * later on: a witness that cannot be opened stops QEMU from starting.
+ * The campaign accepts a stop only on fired + released with neither of
+ * the other two, so a missing record is never read as a good stop. A
+ * record that still fails to write (a full disk) prints a WITNESS line on
+ * the plugin log. The overshoot check stays on every instruction until it
+ * fires once, so it also covers code first translated after the trigger.
+ * It works the same with and without -icount. */
+static char witness_file[256] = {0};        /* Witness path (empty = none) */
+static int witness_fd = -1;                 /* Open for the whole run */
+static bool witness_too_long = false;       /* witness= did not fit */
+static uint64_t fired_count = 0;            /* Count the trigger fired at */
+static bool overshoot_seen = false;         /* Whether overshot was recorded */
+
 /* PC-hit trigger: fire the same trigger (file + held vCPU) on the
  * target_pc_hits-th execution of target_pc, counted over every vCPU. This
  * is the breakpoint-mode hit instance K counted inside QEMU: a gdb ignore
@@ -89,6 +143,25 @@ static bool triggered = false;              /* Whether trigger has fired */
 static uint64_t target_pc = 0;              /* PC to count (0 = disabled) */
 static uint64_t target_pc_hits = 0;         /* Fire on this execution (1-based) */
 static uint64_t target_pc_count = 0;        /* Executions so far, all vCPUs */
+/* Set in target_pc_count when fim_exit closes the window: a hit admitted
+ * after it is refused by the same atomic step that would count it, so the
+ * count fim_exit reads is final on every vCPU. */
+#define PC_WINDOW_CLOSED (UINT64_C(1) << 63)
+static uint64_t pc_overshoot_at = 0;        /* Hit target_pc_last + 1, once taken */
+static bool fired_recorded = false;          /* "fired" is in the witness */
+/* Counted PC-hit stop (argument target_pc_last=<K>, opt-in). The trigger
+ * fires a little before the hit the campaign wants (target_pc_hits = K - m)
+ * and the campaign counts the last hits itself, one machine stop each. For
+ * that it has to know the exact count where the machine paused and where
+ * it stopped, so every hit after the trigger, up to K, is recorded as
+ * "hit pc_hit <n>", and hit K+1 as "overshot pc_hit <K+1>". While the
+ * trigger holds the vCPU that fired, a vCPU that takes a later hit waits
+ * for the hold to end: under MTTCG the other vCPUs run on during the hold,
+ * and without the wait one of them could run thousands of hits past K
+ * before the pause lands. 0 = off: the overshoot record is the hit after
+ * target_pc_hits and nothing waits, as before. */
+static uint64_t target_pc_last = 0;
+static bool hold_over = false;               /* The trigger's hold has ended */
 
 /* Hang-cutoff configuration (parity with SOFIA's Hang outcome).
  * A SECOND icount target, relative to the same checkpoint as target_icount.
@@ -153,26 +226,53 @@ static void on_fim_init_exec(unsigned int vcpu_index, void *userdata)
 }
 
 static void fire_trigger(const char *what, uint64_t count);
+static void record_pc_overshoot(void);
+static void hang_cutoff(uint64_t count);
+static void witness_record(const char *record);
+static void pause_briefly(void);
 
 /* Callback when fim_exit address is executed */
 static void on_fim_exit_exec(unsigned int vcpu_index, void *userdata)
 {
     (void)vcpu_index;
     (void)userdata;
-    if (!fim_exit_seen) {
-        /* The program finished before the armed PC-hit came: say so through
-         * the trigger file, so the campaign draws another point instead of
-         * waiting out its timeout on a machine that never exits. */
-        if (target_pc != 0 && !triggered) {
-            fire_trigger("fim_exit", target_pc_count);
-        }
-        fim_exit_seen = true;
-        fim_exit_icount = get_total_insn_count();
-        window_active = false;
-        g_autofree gchar *out = g_strdup_printf(
-            "[icount] fim_exit at instruction %" PRIu64 "\n", fim_exit_icount);
-        qemu_plugin_outs(out);
+    /* Close the window first and read the final count in the same step:
+     * another vCPU's hit is counted before this or refused after it, also
+     * while this vCPU waits below on the campaign. The step also elects the
+     * one vCPU that handles fim_exit: the one that set the closed bit. A
+     * vCPU that reaches fim_exit after it returns at once and runs on,
+     * also while the first is held below; the window is already closed,
+     * so none of its hits is counted. fim_exit_seen is published only
+     * after the close. */
+    uint64_t old = __atomic_fetch_or(&target_pc_count, PC_WINDOW_CLOSED,
+                                     __ATOMIC_SEQ_CST);
+    if (old & PC_WINDOW_CLOSED) {
+        return;
     }
+    __atomic_store_n(&fim_exit_seen, true, __ATOMIC_SEQ_CST);
+    uint64_t hits = old;
+    /* The program finished before the armed PC-hit came: say so through
+     * the trigger file, so the campaign draws another point instead of
+     * waiting out its timeout on a machine that never exits. A count
+     * that reached the trigger fired (or is firing) on that hit. */
+    if (target_pc != 0 && hits < target_pc_hits && !triggered) {
+        fire_trigger("fim_exit", hits);
+    } else if (target_pc != 0 && witness_fd >= 0) {
+        /* After the trigger the window can still close before the
+         * campaign's stop (a guest whose timing the hold changed): say
+         * so, with the count, so that stop is not taken as in it. */
+        while (!__atomic_load_n(&fired_recorded, __ATOMIC_SEQ_CST)) {
+            pause_briefly();
+        }
+        g_autofree gchar *rec = g_strdup_printf(
+            "closed pc_hit %" PRIu64 "\n", hits);
+        witness_record(rec);
+    }
+    fim_exit_icount = get_total_insn_count();
+    window_active = false;
+    g_autofree gchar *out = g_strdup_printf(
+        "[icount] fim_exit at instruction %" PRIu64 "\n", fim_exit_icount);
+    qemu_plugin_outs(out);
 }
 
 /* Callback to record a per-PC hit while the injection window is active (W4).
@@ -241,12 +341,56 @@ static void on_prearm_check(unsigned int vcpu_index, void *userdata)
     }
 }
 
+/* Append one record to the witness. A write that fails is said on the
+ * plugin log: the campaign reads that line as a stop it cannot verify. */
+static void witness_record(const char *record)
+{
+    if (witness_fd < 0) {
+        return;
+    }
+    size_t len = strlen(record);
+    size_t done = 0;
+    while (done < len) {
+        ssize_t w = write(witness_fd, record + done, len - done);
+        if (w <= 0) {
+            g_autofree gchar *msg = g_strdup_printf(
+                "[icount] WITNESS write failed: %s", record);
+            qemu_plugin_outs(msg);
+            /* Also on this launch's stderr: a campaign's -D moves the
+             * plugin log to a file the host does not read. */
+            fputs(msg, stderr);
+            return;
+        }
+        done += (size_t)w;
+    }
+}
+
+/* Whether the campaign removed a trigger file: 1 when it is gone (ENOENT
+ * only), 0 while it is there, -1 when it cannot be told (any other error,
+ * such as EACCES on its directory; errno says which). An error is never
+ * taken as a release. */
+static int trigger_gone(const char *path)
+{
+    if (access(path, F_OK) == 0) {
+        return 0;
+    }
+    return errno == ENOENT ? 1 : -1;
+}
+
 /* Callback to check if target instruction count is reached */
 /* Write the trigger file and hold this vCPU until the campaign removes it
  * (or 2 s pass). Shared by the icount and the PC-hit trigger. */
 static void fire_trigger(const char *what, uint64_t count)
 {
     triggered = true;
+
+    /* The witness first: whenever the campaign sees the trigger file,
+     * the record that it fired is already there. */
+    g_autofree gchar *fired_rec = g_strdup_printf(
+        "fired %s %" PRIu64 "\n", what, count);
+    witness_record(fired_rec);
+    __atomic_store_n(&fired_recorded, true, __ATOMIC_SEQ_CST);
+    record_pc_overshoot();
 
     /* Create trigger file to signal the campaign code */
     int fd = open(trigger_file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -277,22 +421,69 @@ static void fire_trigger(const char *what, uint64_t count)
      * file and send QMP stop, so this loop typically exits quickly.
      */
     for (int i = 0; i < 2000; i++) {
-        if (access(trigger_file, F_OK) != 0) {
-            break;  /* Trigger file removed = Python acknowledged */
+        if (trigger_gone(trigger_file) == 1) {
+            witness_record("released\n");
+            __atomic_store_n(&hold_over, true, __ATOMIC_SEQ_CST);
+            return;  /* Trigger file removed = Python acknowledged */
         }
         usleep(1000);  /* 1ms */
     }
+    /* A release that came during the last sleep is still a release. */
+    int gone = trigger_gone(trigger_file);
+    if (gone == 1) {
+        witness_record("released\n");
+        __atomic_store_n(&hold_over, true, __ATOMIC_SEQ_CST);
+        return;
+    }
+    if (gone < 0) {
+        /* Whether the campaign released the hold cannot be told: claim
+         * no release, so the stop is refused instead of certified. */
+        int err = errno;
+        g_autofree gchar *rec = g_strdup_printf(
+            "unverified %s\n", g_strerror(err));
+        witness_record(rec);
+        g_autofree gchar *note = g_strdup_printf(
+            "[icount] TRIGGER %s %" PRIu64 " release unverified: %s\n",
+            what, count, g_strerror(err));
+        qemu_plugin_outs(note);
+        __atomic_store_n(&hold_over, true, __ATOMIC_SEQ_CST);
+        return;
+    }
+
+    /* Nobody released the hold: the vCPU runs on from here, and wherever
+     * a later pause lands is not the instruction that fired. Say so. */
+    witness_record("expired\n");
+    __atomic_store_n(&hold_over, true, __ATOMIC_SEQ_CST);
+    g_autofree gchar *note = g_strdup_printf(
+        "[icount] TRIGGER %s %" PRIu64 " hold expired\n", what, count);
+    qemu_plugin_outs(note);
 }
 
 static void on_target_check(unsigned int vcpu_index, void *userdata)
 {
     (void)userdata;
-    if (triggered) {
+    if (overshoot_seen) {
         return;
     }
 
     uint64_t count = qemu_plugin_u64_get(insn_count, vcpu_index);
+    if (triggered) {
+        if (witness_fd < 0) {
+            return;
+        }
+        /* A later instruction is starting: the stop did not land on the
+         * one that fired (or the campaign has resumed; it reads the
+         * witness before it does). */
+        if (count > fired_count) {
+            overshoot_seen = true;
+            g_autofree gchar *rec = g_strdup_printf(
+                "overshot %" PRIu64 "\n", count);
+            witness_record(rec);
+        }
+        return;
+    }
     if (count >= target_icount) {
+        fired_count = count;
         fire_trigger("instruction", count);
     }
 }
@@ -301,16 +492,76 @@ static void on_target_check(unsigned int vcpu_index, void *userdata)
  * on the target_pc_hits-th. The add is atomic since vCPUs are threads.
  * With fim_init_addr given, only executions after fim_init count, the same
  * window the golden's histogram (where K is drawn from) counts over. */
+/* Write "overshot pc_hit <n>" once, after "fired": a hit past the drawn one
+ * can be counted on another vCPU before the vCPU that fired has written its
+ * record. Whichever of the two comes second writes it (sequentially
+ * consistent, so at least one of them sees the other's store). */
+static void record_pc_overshoot(void)
+{
+    uint64_t n = __atomic_load_n(&pc_overshoot_at, __ATOMIC_SEQ_CST);
+    if (n == 0 || !__atomic_load_n(&fired_recorded, __ATOMIC_SEQ_CST) ||
+            __atomic_exchange_n(&overshoot_seen, true, __ATOMIC_SEQ_CST)) {
+        return;
+    }
+    g_autofree gchar *rec = g_strdup_printf("overshot pc_hit %" PRIu64 "\n", n);
+    witness_record(rec);
+}
+
+/* Wait about 50 us (not usleep: the tests replace that with the campaign's
+ * scheduler). */
+static void pause_briefly(void)
+{
+    struct timespec ts = { 0, 50000 };
+    nanosleep(&ts, NULL);
+}
+
 static void on_target_pc(unsigned int vcpu_index, void *userdata)
 {
     (void)vcpu_index;
     (void)userdata;
+    /* Only hits inside [fim_init, fim_exit) count, as in the golden's
+     * histogram: the markers' callbacks run first on a shared address,
+     * and a hit on another vCPU after fim_exit is refused atomically. */
     if (fim_init_addr != 0 && !fim_init_seen) {
         return;
     }
-    uint64_t n = __atomic_add_fetch(&target_pc_count, 1, __ATOMIC_RELAXED);
+    uint64_t c = __atomic_load_n(&target_pc_count, __ATOMIC_SEQ_CST);
+    do {
+        if (c & PC_WINDOW_CLOSED) {
+            return;
+        }
+    } while (!__atomic_compare_exchange_n(&target_pc_count, &c, c + 1, false,
+                                          __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+    uint64_t n = c + 1;
     if (n == target_pc_hits && !triggered) {
         fire_trigger("pc_hit", n);
+        return;
+    }
+    if (n <= target_pc_hits || witness_fd < 0) {
+        return;
+    }
+    uint64_t last = target_pc_last ? target_pc_last : target_pc_hits;
+    if (target_pc_last != 0 && n <= last) {
+        /* After "fired", which the vCPU that fired is about to write. */
+        while (!__atomic_load_n(&fired_recorded, __ATOMIC_SEQ_CST)) {
+            pause_briefly();
+        }
+        g_autofree gchar *rec = g_strdup_printf("hit pc_hit %" PRIu64 "\n", n);
+        witness_record(rec);
+    }
+    /* The next hit after the last one wanted, counted like it on any vCPU:
+     * the vCPU that fired can park while another takes the later hits.
+     * Before the campaign resumes the machine (it reads the witness
+     * first), the pause did not land where it was asked. */
+    if (n == last + 1) {
+        __atomic_store_n(&pc_overshoot_at, n, __ATOMIC_SEQ_CST);
+        record_pc_overshoot();
+    }
+    /* A counted stop: this vCPU goes no further until the hold ends. */
+    if (target_pc_last != 0) {
+        while (!__atomic_load_n(&hold_over, __ATOMIC_SEQ_CST)) {
+            pause_briefly();
+        }
     }
 }
 
@@ -333,27 +584,40 @@ static void on_hang_check(unsigned int vcpu_index, void *userdata)
 
     uint64_t count = qemu_plugin_u64_get(insn_count, vcpu_index);
     if (count >= hang_icount) {
-        hang_fired = true;
-
-        int fd = open(hang_trigger_file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            char buf[64];
-            int len = snprintf(buf, sizeof(buf), "%" PRIu64 "\n", count);
-            if (len > 0) {
-                ssize_t w = write(fd, buf, len);
-                (void)w;
-            }
-            close(fd);
-        }
-
-        g_autofree gchar *msg = g_strdup_printf(
-            "[icount] HANG cutoff at instruction %" PRIu64
-            " (limit %" PRIu64 "), terminating\n",
-            count, hang_icount);
-        qemu_plugin_outs(msg);
-
+        hang_cutoff(count);
         _exit(0);
     }
+}
+
+/* What the hang cutoff leaves behind before the process exits: the record
+ * in this launch's witness (when one was asked for), the marker file and
+ * the plugin log line. */
+static void hang_cutoff(uint64_t count)
+{
+    hang_fired = true;
+
+    g_autofree gchar *rec = g_strdup_printf("hang %" PRIu64 "\n", count);
+    witness_record(rec);
+
+    int fd = open(hang_trigger_file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        char buf[64];
+        int len = snprintf(buf, sizeof(buf), "%" PRIu64 "\n", count);
+        if (len > 0) {
+            ssize_t w = write(fd, buf, len);
+            (void)w;
+        }
+        close(fd);
+    }
+
+    g_autofree gchar *msg = g_strdup_printf(
+        "[icount] HANG cutoff at instruction %" PRIu64
+        " (limit %" PRIu64 "), terminating\n",
+        count, hang_icount);
+    qemu_plugin_outs(msg);
+    /* Also on this launch's own stderr: a -D log can be shared by other
+     * launches, renamed (%d) or private to a container. */
+    fputs(msg, stderr);
 }
 
 /* Translation callback: instrument each instruction in the TB */
@@ -370,13 +634,6 @@ static void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
         if (count_insns) {
             qemu_plugin_register_vcpu_insn_exec_inline_per_vcpu(
                 insn, QEMU_PLUGIN_INLINE_ADD_U64, insn_count, 1);
-        }
-
-        /* PC-hit trigger: a callback on target_pc only */
-        if (target_pc != 0 && !triggered &&
-                qemu_plugin_insn_vaddr(insn) == target_pc) {
-            qemu_plugin_register_vcpu_insn_exec_cb(
-                insn, on_target_pc, QEMU_PLUGIN_CB_NO_REGS, NULL);
         }
 
         /* Detect fim_init execution */
@@ -397,6 +654,17 @@ static void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
             }
         }
 
+        /* PC-hit trigger: a callback on target_pc only; after the trigger
+         * it is the repeat-hit check, until that has fired. Registered after
+         * the fim_init and fim_exit callbacks, which run first on a target
+         * at either address, as they do before the golden's window count. */
+        if (target_pc != 0 && (!triggered ||
+                (witness_fd >= 0 && !overshoot_seen)) &&
+                qemu_plugin_insn_vaddr(insn) == target_pc) {
+            qemu_plugin_register_vcpu_insn_exec_cb(
+                insn, on_target_pc, QEMU_PLUGIN_CB_NO_REGS, NULL);
+        }
+
         /* Register per-PC window hit counter (W4). Gated at runtime by
          * window_active, so a callback fires on every instruction but only
          * tallies between fim_init and fim_exit. The PC is boxed into userdata
@@ -412,8 +680,10 @@ static void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
             }
         }
 
-        /* Register target check callback (trigger mode) */
-        if (target_icount > 0 && !triggered) {
+        /* Register target check callback (trigger mode); after the trigger
+         * it is the overshoot check, until that has fired */
+        if (target_icount > 0 && (!triggered ||
+                (witness_fd >= 0 && !overshoot_seen))) {
             qemu_plugin_register_vcpu_insn_exec_cb(
                 insn, on_target_check, QEMU_PLUGIN_CB_NO_REGS, NULL);
         }
@@ -461,6 +731,11 @@ static void plugin_exit(qemu_plugin_id_t id, void *p)
     fprintf(fp, "  \"fim_init_icount\": %" PRIu64 ",\n", fim_init_icount);
     fprintf(fp, "  \"fim_exit_icount\": %" PRIu64 ",\n", fim_exit_icount);
     fprintf(fp, "  \"total_instructions_raw\": %" PRIu64 ",\n", total_raw);
+    /* The counts above sum every vCPU, while a target ordinal is compared
+     * with one vCPU's own count: the two are one domain only on a one-hart
+     * machine. The campaign refuses an icount target when this is above 1,
+     * whatever the configuration said about the hart count. */
+    fprintf(fp, "  \"num_vcpus\": %d,\n", qemu_plugin_num_vcpus());
 
     /* Per-PC window histogram (W4): {"0x80000034": 4096, ...}. Empty object
      * when window counting was disabled or the window never executed -- the
@@ -525,10 +800,20 @@ static void parse_args(int argc, char **argv)
         } else if (g_str_has_prefix(arg, "target_pc_hits=")) {
             char *value = strchr(arg, '=') + 1;
             target_pc_hits = strtoull(value, NULL, 10); /* Parse as decimal */
+        } else if (g_str_has_prefix(arg, "target_pc_last=")) {
+            char *value = strchr(arg, '=') + 1;
+            target_pc_last = strtoull(value, NULL, 10); /* Parse as decimal */
         } else if (g_str_has_prefix(arg, "trigger=")) {
             char *value = strchr(arg, '=') + 1;
             strncpy(trigger_file, value, sizeof(trigger_file) - 1);
             trigger_file[sizeof(trigger_file) - 1] = '\0';
+        } else if (g_str_has_prefix(arg, "witness=")) {
+            char *value = strchr(arg, '=') + 1;
+            if (strlen(value) >= sizeof(witness_file)) {
+                witness_too_long = true;  /* refused at install */
+            } else {
+                strcpy(witness_file, value);
+            }
         } else if (g_str_has_prefix(arg, "prearm_icount=")) {
             char *value = strchr(arg, '=') + 1;
             prearm_icount = strtoull(value, NULL, 10);  /* Parse as decimal */
@@ -566,6 +851,28 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
         qemu_plugin_outs(msg);
     } else {
         qemu_plugin_outs("[icount] Mode: COUNT\n");
+    }
+
+    if (witness_too_long) {
+        fprintf(stderr, "[icount] ERROR: witness path too long\n");
+        return -1;
+    }
+    if (target_pc != 0 && target_pc_hits == 0) {
+        /* Hits count from 1: a trigger on hit 0 would never fire, and with
+         * a witness fim_exit would wait for its record forever. */
+        fprintf(stderr, "[icount] ERROR: target_pc needs target_pc_hits >= 1\n");
+        return -1;
+    }
+    if (witness_file[0] != '\0') {
+        witness_fd = open(witness_file,
+                          O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC,
+                          0644);
+        if (witness_fd < 0) {
+            /* A stop nobody can witness must not run: refuse to start. */
+            fprintf(stderr, "[icount] ERROR: cannot open witness %s\n",
+                    witness_file);
+            return -1;
+        }
     }
 
     if (hang_icount > 0) {
