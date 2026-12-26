@@ -42,9 +42,9 @@ archs:
 runtime:
   docker:
     image: hfim-sim-qemu-xuantie:9.0.3
-    # No prebuilt image until 9.0.3's is published: 9.0.2's carries the
-    # plugin without the stop witness. Without one, hfim builds the image
-    # from this checkout's Dockerfile.
+    prebuilt:
+      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:77672ae117442b81d0dc3718492a72b35f107942f333373e6523dd635968966b
+      platforms: [linux/amd64, linux/arm64]
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
     gdb: /usr/bin/gdb-multiarch
