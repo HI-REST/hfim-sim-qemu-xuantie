@@ -12,7 +12,7 @@ description: >-
   The XuanTie fork of QEMU (xuantie-qemu-9.0 at 3287d34) with T-Head's C906
   to C920 models, c906fdv by default, and XuanTie's bare-metal gcc V3.0.1,
   which runs on x86-64 only: the image is linux/amd64 on every host.
-version: 9.0.3             # tracks the xuantie-qemu-9.0 branch; bump the
+version: 9.0.4             # tracks the xuantie-qemu-9.0 branch; bump the
                            # patch for plugin-only changes, minor if the
                            # branch is re-synced to a newer upstream tag
 core: ">=1.1,<2"
@@ -41,9 +41,9 @@ archs:
            sifive-e51]
 runtime:
   docker:
-    image: hfim-sim-qemu-xuantie:9.0.3
+    image: hfim-sim-qemu-xuantie:9.0.4
     prebuilt:
-      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:77672ae117442b81d0dc3718492a72b35f107942f333373e6523dd635968966b
+      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:8fed49577909c3158d4234329fae9f36fd317996b8460b89ea268785fb086f6a
       platforms: [linux/amd64, linux/arm64]
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64

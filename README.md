@@ -17,6 +17,13 @@ use it.
   own header (it refuses if the QEMU will not load it), and puts the same
   toolchain archive under `toolchain/`, its commands in `bin/`.
 
+## 9.0.4
+
+For multi-hart PC-hit stops, the plugin briefly holds competing harts
+near the requested hit. This reduces late stops. Clients that check the
+stop witness still reject any detected overshoot. Single-hart execution
+is unchanged.
+
 ## Why a second QEMU package
 
 The fork carries T-Head's C906 CPU models (`c906`, `c906fd`, `c906fdv`),
