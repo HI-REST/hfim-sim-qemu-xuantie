@@ -43,7 +43,7 @@ runtime:
   docker:
     image: hfim-sim-qemu-xuantie:9.0.4
     prebuilt:
-      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:77672ae117442b81d0dc3718492a72b35f107942f333373e6523dd635968966b
+      ref: ghcr.io/hi-rest/hfim-sim-qemu-xuantie@sha256:8fed49577909c3158d4234329fae9f36fd317996b8460b89ea268785fb086f6a
       platforms: [linux/amd64, linux/arm64]
     binary:
       riscv64: /opt/qemu/bin/qemu-system-riscv64
